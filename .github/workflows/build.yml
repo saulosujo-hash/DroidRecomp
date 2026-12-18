@@ -10,6 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Listar arquivos do repositório
+        run: find . -not -path "./.git/*" -type f | head -80
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -18,13 +21,23 @@ jobs:
       - name: Localizar pasta android do projeto
         run: |
           SETTINGS=$(find . -name settings.gradle.kts -not -path "*/.git/*" | head -n1)
-          echo "Encontrado: $SETTINGS"
-          echo "ANDROID_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+          if [ -z "$SETTINGS" ]; then
+            echo "ERRO: settings.gradle.kts não encontrado no repositório"
+            exit 1
+          fi
+          DIR=$(cd "$(dirname "$SETTINGS")" && pwd)
+          echo "Projeto em: $DIR"
+          echo "ANDROID_DIR=$DIR" >> "$GITHUB_ENV"
 
-      - name: Instalar NDK e CMake
+      - name: Configurar Android SDK, NDK e CMake
         run: |
-          echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "ndk;26.1.10909125" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0" || true
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "SDK em: $SDK"
+          echo "sdk.dir=$SDK" > "$ANDROID_DIR/local.properties"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;26.1.10909125" "cmake;3.22.1"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -32,7 +45,7 @@ jobs:
 
       - name: Compilar APK debug
         working-directory: ${{ env.ANDROID_DIR }}
-        run: gradle :app:assembleDebug --stacktrace
+        run: gradle :app:assembleDebug --console=plain --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
